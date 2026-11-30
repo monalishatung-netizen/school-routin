@@ -3,52 +3,106 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   web-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Locate project folder
+        id: locate
+        shell: bash
+        run: |
+          PROJECT_DIR="$(find . -maxdepth 4 -name package.json -not -path '*/node_modules/*' -printf '%h\\n' | head -n 1)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: package.json not found. Upload the extracted project files, not just the workflow file."
+            exit 1
+          fi
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Using project folder: $PROJECT_DIR"
+
       - name: Install dependencies
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         run: npm install
+
       - name: Build web app
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         run: npm run build
+
       - name: Upload web build
         uses: actions/upload-artifact@v4
         with:
           name: pb-school-routine-web
-          path: dist/
+          path: ${{ steps.locate.outputs.project_dir }}/dist/
+          if-no-files-found: error
+
   android-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-node@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install
-      - name: Build web assets
-        run: npm run build
-      - name: Add Android platform if not committed
+
+      - name: Locate project folder
+        id: locate
+        shell: bash
         run: |
-          if [ ! -d android ]; then npx cap add android; fi
+          PROJECT_DIR="$(find . -maxdepth 4 -name package.json -not -path '*/node_modules/*' -printf '%h\\n' | head -n 1)"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: package.json not found. Upload the extracted project files, not just the workflow file."
+            exit 1
+          fi
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Using project folder: $PROJECT_DIR"
+
+      - name: Install dependencies
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: npm install
+
+      - name: Build web assets
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: npm run build
+
+      - name: Add Android platform if missing
+        working-directory: ${{ steps.locate.outputs.project_dir }}
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
       - name: Sync Capacitor
+        working-directory: ${{ steps.locate.outputs.project_dir }}
         run: npx cap sync android
+
       - name: Build debug APK
-        working-directory: android
+        working-directory: ${{ steps.locate.outputs.project_dir }}/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: pb-school-routine-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ steps.locate.outputs.project_dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
